@@ -1795,7 +1795,12 @@ static void UpdateNavigationButton(YTRightNavigationButtons *owner)
     PrepareNavigationButton(owner);
 
     BOOL                shouldShow = ShouldShowNavigationButton();
-    BOOL                isEnabled  = [Util filteringEnabled];
+    // The Gonerino switch itself: +[Util filteringEnabled] also stays on for
+    // learning mode, which this button does not control.
+    NSUserDefaults     *defaults   = [NSUserDefaults standardUserDefaults];
+    BOOL                isEnabled  = [defaults objectForKey:@"GonerinoEnabled"] == nil
+                                         ? YES
+                                         : [defaults boolForKey:@"GonerinoEnabled"];
     NSInteger           pageStyle  = CurrentPageStyle(owner);
     NSArray<UIImage *> *images     = NavigationButtonImages(owner, pageStyle);
     NSDictionary       *state =
@@ -1911,7 +1916,9 @@ static void RefreshNavigationButtons(void)
 %ctor
 {
     %init;
-    GonerinoStartUpdateChecker();
+    // Not started in uYouEnhanced: this copy is built into the app, so a prompt
+    // to update the upstream Gonerino package would only ask for notification
+    // permission and point somewhere it cannot be installed from.
     [[NSNotificationCenter defaultCenter]
         addObserverForName:FeedFilterStateDidChangeNotification
                     object:nil

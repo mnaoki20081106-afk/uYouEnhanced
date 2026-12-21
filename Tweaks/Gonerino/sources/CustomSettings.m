@@ -1,6 +1,7 @@
 #import "CustomSettings.h"
 
 #import "ChangelogData.h"
+#import "LearningMode.h"
 #import "Localization.h"
 #import "Settings.h"
 #import "Util.h"
@@ -517,7 +518,7 @@ static NSAttributedString *RenderedGonerinoChangelog(void)
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
 {
-    return 5;
+    return 6;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
@@ -532,6 +533,8 @@ static NSAttributedString *RenderedGonerinoChangelog(void)
             return 3;
         case 3:
             return 2;
+        case 5:
+            return 4;
         default:
             return 3;
     }
@@ -549,6 +552,8 @@ static NSAttributedString *RenderedGonerinoChangelog(void)
             return LocalizedString(@"Blocked Content");
         case 3:
             return LocalizedString(@"Settings");
+        case 5:
+            return LocalizedString(@"Learning Mode");
         default:
             return LocalizedString(@"About");
     }
@@ -571,6 +576,11 @@ static NSAttributedString *RenderedGonerinoChangelog(void)
         return LocalizedString(@"Check for Updates");
     if (indexPath.section == 4 && indexPath.row == 1)
         return LocalizedString(@"Discord");
+    if (indexPath.section == 5)
+        return LocalizedString(@[
+            [LearningMode sharedInstance].locked ? @"Locked" : @"Setup (not locked)",
+            @"Allowed Channels", @"Change PIN", @"Clear Allowed Channels"
+        ][indexPath.row]);
     return [NSString stringWithFormat:@"%@ %@", LocalizedString(@"Version"), TWEAK_VERSION];
 }
 
@@ -600,6 +610,27 @@ static NSAttributedString *RenderedGonerinoChangelog(void)
     if (indexPath.section == 4 && indexPath.row == 2)
         return LocalizedString(@"Read the latest changes");
 
+    if (indexPath.section == 5)
+    {
+        LearningMode *mode = [LearningMode sharedInstance];
+        if (indexPath.row == 0)
+        {
+            if (!mode.locked)
+                return LocalizedString(@"Open the Subscriptions tab and scroll to collect "
+                                       @"channels, then tap here to lock");
+            return mode.enforcing ? LocalizedString(@"Only allowed channels can be watched. Tap "
+                                                    @"to unlock")
+                                  : LocalizedString(@"No channels collected, so nothing is "
+                                                    @"filtered. Tap to unlock");
+        }
+        if (indexPath.row == 1)
+            return LocalizedCount(@"allowed channel", @"allowed channels",
+                                  mode.allowedChannels.count);
+        if (indexPath.row == 3)
+            return LocalizedString(@"Only while unlocked");
+        return nil;
+    }
+
     return nil;
 }
 
@@ -607,6 +638,10 @@ static NSAttributedString *RenderedGonerinoChangelog(void)
 {
     if (section == 0)
         return LocalizedString(@"Support Gonerino development");
+    if (section == 5)
+        return LocalizedString(@"Only channels you are subscribed to can be watched. While "
+                               @"locked, nothing new is added: subscribing to a channel, "
+                               @"switching accounts or signing out does not unlock anything.");
     return nil;
 }
 
@@ -858,6 +893,106 @@ static NSAttributedString *RenderedGonerinoChangelog(void)
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     }
     return cell;
+}
+
+#pragma mark - Learning mode
+
+- (void)learningModeRowSelected:(NSInteger)row
+{
+    LearningMode       *mode     = [LearningMode sharedInstance];
+    __weak typeof(self) weakSelf = self;
+    void (^reload)(void)         = ^{
+        [weakSelf.tableView reloadData];
+        [weakSelf.settingsManager settingsIntegrationReloadSection];
+    };
+
+    if (row == 0)
+    {
+        if (!mode.locked && mode.allowedChannels.count == 0)
+        {
+            ShowToast(self, LocalizedString(@"No channels collected yet. Open the Subscriptions "
+                                            @"tab first"));
+            return;
+        }
+        NSString *reason = mode.locked ? LocalizedString(@"Enter the PIN to unlock Learning Mode")
+                                       : LocalizedString(@"Enter the PIN to lock Learning Mode");
+        LearningModeRequestPIN(self, reason, ^(BOOL granted) {
+            if (!granted)
+                return;
+            [mode setLocked:!mode.locked];
+            reload();
+        });
+        return;
+    }
+    if (row == 1)
+    {
+        [self openAllowedChannels];
+        return;
+    }
+    if (row == 2)
+    {
+        if (![mode hasPIN])
+        {
+            LearningModeCreatePIN(self, ^(__unused BOOL created) { reload(); });
+            return;
+        }
+        LearningModeRequestPIN(self, LocalizedString(@"Enter the current PIN"), ^(BOOL granted) {
+            if (granted && weakSelf)
+                LearningModeCreatePIN(weakSelf, ^(__unused BOOL created) { reload(); });
+        });
+        return;
+    }
+    if (mode.locked)
+    {
+        ShowToast(self, LocalizedString(@"Unlock Learning Mode first"));
+        return;
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:LocalizedString(@"Clear Allowed Channels")
+                         message:LocalizedString(@"Remove every collected channel?")
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:LocalizedString(@"Cancel")
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:LocalizedString(@"Clear")
+                                              style:UIAlertActionStyleDestructive
+                                            handler:^(__unused UIAlertAction *action) {
+                                                [mode removeAllAllowedChannels];
+                                                reload();
+                                            }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+// Same list screen as Gonerino's blocked channels. Removing a channel is only
+// offered while unlocked; there is no way to add one by hand, because the list
+// is meant to be exactly the account's subscriptions.
+- (void)openAllowedChannels
+{
+    __weak typeof(self)        weakSelf = self;
+    SettingsListViewController *list    = [[SettingsListViewController alloc]
+            initWithTitle:LocalizedString(@"Allowed Channels")
+        searchPlaceholder:LocalizedString(@"Search channels")
+          entriesProvider:^NSArray<SettingsEntry *> * {
+              LearningMode   *mode    = [LearningMode sharedInstance];
+              NSMutableArray *entries = [NSMutableArray array];
+              for (NSString *channel in mode.allowedChannels)
+              {
+                  if (mode.locked)
+                      [entries addObject:[SettingsEntry entryWithTitle:channel
+                                                              subtitle:nil
+                                                                action:nil]];
+                  else
+                      [entries addObject:[SettingsEntry entryWithTitle:channel
+                                                              subtitle:nil
+                                                          deleteAction:^{
+                                                              [mode removeAllowedChannel:channel];
+                                                              [weakSelf.settingsManager
+                                                                      settingsIntegrationReloadSection];
+                                                          }]];
+              }
+              return entries;
+          }];
+    [self.navigationController pushViewController:list animated:YES];
 }
 
 - (void)openChannels
@@ -1209,6 +1344,11 @@ static NSAttributedString *RenderedGonerinoChangelog(void)
             [self exportSettings];
         else
             [self importSettings];
+        return;
+    }
+    if (indexPath.section == 5)
+    {
+        [self learningModeRowSelected:indexPath.row];
         return;
     }
     if (indexPath.section == 4)

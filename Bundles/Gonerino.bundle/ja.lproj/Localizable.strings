@@ -75,3 +75,35 @@
 "GitHub" = "GitHub";
 "Donate" = "Donate";
 "Version" = "Version";
+
+/* Learning Mode (uYouEnhanced) */
+"Learning Mode" = "学習モード";
+"Locked" = "ロック中";
+"Setup (not locked)" = "設定中（ロックされていません）";
+"Allowed Channels" = "許可チャンネル";
+"Change PIN" = "PINを変更";
+"Clear Allowed Channels" = "許可チャンネルをすべて削除";
+"Open the Subscriptions tab and scroll to collect channels, then tap here to lock" = "「登録チャンネル」タブを開いて下までスクロールするとチャンネルが集まります。終わったらここをタップしてロック";
+"Only allowed channels can be watched. Tap to unlock" = "許可チャンネルの動画だけ見られます。タップでロック解除";
+"No channels collected, so nothing is filtered. Tap to unlock" = "チャンネルが0件のため制限していません。タップでロック解除";
+"allowed channel" = "チャンネル";
+"allowed channels" = "チャンネル";
+"Only while unlocked" = "ロック解除中のみ";
+"Only channels you are subscribed to can be watched. While locked, nothing new is added: subscribing to a channel, switching accounts or signing out does not unlock anything." = "登録しているチャンネルの動画だけ見られます。ロック中は許可チャンネルが増えないため、新しくチャンネル登録しても、アカウントを切り替えても、ログアウトしても制限は外れません。";
+"No channels collected yet. Open the Subscriptions tab first" = "まだチャンネルが集まっていません。先に「登録チャンネル」タブを開いてください";
+"Enter the PIN to unlock Learning Mode" = "学習モードのロックを解除するにはPINを入力";
+"Enter the PIN to lock Learning Mode" = "学習モードをロックするにはPINを入力";
+"Enter the current PIN" = "現在のPINを入力";
+"Unlock Learning Mode first" = "先に学習モードのロックを解除してください";
+"Remove every collected channel?" = "集めたチャンネルをすべて削除しますか？";
+"Clear" = "削除";
+"OK" = "OK";
+"Close" = "閉じる";
+"PIN" = "PIN";
+"Confirm PIN" = "PIN（確認）";
+"Create a PIN" = "PINを作成";
+"Only someone who knows this PIN can change Learning Mode." = "このPINを知っている人だけが学習モードを変更できます。";
+"PINs must match and have at least 4 digits" = "PINは4桁以上で、2回とも同じにしてください";
+"Enter PIN" = "PINを入力";
+"Wrong PIN" = "PINが違います";
+"This channel is not one of your subscriptions, so it can't be watched in Learning Mode." = "このチャンネルは登録チャンネルではないため、学習モードでは見られません。";

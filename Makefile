@@ -39,7 +39,8 @@ PICKED := $(filter-out $(EXCLUDE),$(TWEAKS) $(if $(filter 1,$(SPONSORBLOCK_ENABL
 # Some tweaks crash without the helpers they were made with, so those come along by themselves.
 NEEDS_VIDEO_OVERLAY := $(filter YouLoop YouMute YouPiP YouQuality YouSpeed YouTimeStamp YTUHD,$(PICKED))
 NEEDS_COLOR_PICKER := $(filter iSponsorBlock YouSlider,$(PICKED))
-INCLUDED := $(sort $(PICKED) YouGroupSettings $(if $(NEEDS_VIDEO_OVERLAY),YTVideoOverlay))
+# Gonerino carries the learning mode (only subscribed channels), so it is always built in and cannot be left out.
+INCLUDED := $(sort $(PICKED) YouGroupSettings Gonerino $(if $(NEEDS_VIDEO_OVERLAY),YTVideoOverlay))
 
 # Where their names differ from their files
 FLEX_FOLDER = FLEXing/libflex

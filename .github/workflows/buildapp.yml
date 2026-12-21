@@ -306,7 +306,8 @@ jobs:
             echo "**Left out:** ${left_out:-none}"
           } | tee -a $GITHUB_STEP_SUMMARY
           # Compiled tweaks can be used again as long as their code hasn't changed.
-          code="$(git -C main submodule status | awk '{print $1}' | tr -d '+-' | cat - main/Makefile | shasum | cut -c1-16)"
+          # Gonerino is kept in the repository rather than as a submodule, so its folder's tree hash is added.
+          code="$( { git -C main submodule status | awk '{print $1}' | tr -d '+-'; cat main/Makefile; git -C main rev-parse HEAD:Tweaks/Gonerino; } | shasum | cut -c1-16)"
           echo "cache=tweaks-${{ runner.os }}-${{ runner.arch }}-${{ inputs.sdk_version }}-$code" >> $GITHUB_OUTPUT
 
       - name: Restore compiled tweaks

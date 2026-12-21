@@ -4,6 +4,7 @@
 #import <objc/runtime.h>
 
 #import "ChannelManager.h"
+#import "LearningMode.h"
 #import "VideoManager.h"
 
 static NSString *const kGonerinoYouTubeTeamIdentifier = @"EQHXZ8M8AV";
@@ -175,6 +176,13 @@ static NSDictionary *ApplicationEntitlements(void)
 }
 
 NSString *const FeedFilterStateDidChangeNotification = @"FeedFilterStateDidChangeNotification";
+
+static BOOL LearningModeNeedsFeedMetadata(void)
+{
+    // Unlocked: channels are being collected. Locked: the list is enforced.
+    LearningMode *mode = LearningMode.sharedInstance;
+    return !mode.locked || mode.enforcing;
+}
 
 static BOOL ObjectIsClassNamed(id object, NSString *className);
 static id   DirectNamedValue(id object, NSString *key);
@@ -2193,7 +2201,9 @@ static FeedMetadataRecord *MetadataRecordByCombining(FeedMetadataRecord *first,
 
 + (BOOL)filteringEnabled
 {
-    return FilteringEnabledState;
+    // Learning mode needs the feed adapters running whatever the Gonerino switch
+    // says: to collect channels while unlocked, and to enforce them once locked.
+    return FilteringEnabledState || LearningModeNeedsFeedMetadata();
 }
 
 + (void)refreshPreferenceSnapshot
@@ -2438,6 +2448,11 @@ static FeedMetadataRecord *MetadataRecordByCombining(FeedMetadataRecord *first,
 
 + (BOOL)nodeContainsBlockedVideo:(id)node metadata:(FeedMetadataRecord *)metadata
 {
+    // Learning mode first, and independent of the Gonerino switch, so turning
+    // Gonerino off (settings or the navigation bar button) cannot lift it.
+    if ([LearningMode.sharedInstance blocksChannel:metadata.channel])
+        return YES;
+
     if (!FilteringEnabledState)
         return NO;
 

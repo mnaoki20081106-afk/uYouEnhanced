@@ -5,6 +5,7 @@
 
 #import "Tweak.h"
 #import "Util.h"
+#import "LearningMode.h"
 
 typedef id _Nullable (^FeedNodeBlock)(void);
 
@@ -49,6 +50,7 @@ typedef id _Nullable (^FeedNodeBlock)(void);
                                     collectionNode:(nullable id)collectionNode;
 - (nullable id)collectionNodeObject;
 - (BOOL)filteringEnabledForAdapter;
+- (BOOL)containsBlockedVideo:(id)node metadata:(nullable FeedMetadataRecord *)metadata;
 @end
 
 static NSHashTable<FeedDataSourceAdapter *> *FeedAdapters(void)
@@ -247,6 +249,14 @@ static id EmptyFeedNode(void)
 - (BOOL)filteringEnabledForAdapter
 {
     return [Util filteringEnabled];
+}
+
+// Every filtering decision goes through here, so it is also where learning mode
+// sees which channels the Subscriptions tab is showing.
+- (BOOL)containsBlockedVideo:(id)node metadata:(FeedMetadataRecord *)metadata
+{
+    LearningModeObserveFeedMetadata(self.collectionView, metadata);
+    return [Util nodeContainsBlockedVideo:node metadata:metadata];
 }
 
 - (BOOL)filteringEnabled
@@ -777,7 +787,7 @@ static id EmptyFeedNode(void)
                     metadata = MergedFeedMetadata(metadata, cachedIdentifierMetadata[identifier]);
                     metadata = MergedFeedMetadata(
                         metadata, [Util cachedFeedVideoMetadataForVideoID:identifier]);
-                    if ([Util nodeContainsBlockedVideo:[NSNull null] metadata:metadata])
+                    if ([self containsBlockedVideo:[NSNull null] metadata:metadata])
                         continue;
                 }
                 NSInteger visibleItem = (NSInteger) sourceItems.count;
@@ -1011,7 +1021,7 @@ static id EmptyFeedNode(void)
         StoreSourcePathMetadata(self.metadataBySourcePath, sourcePath, mergedMetadata);
         StoreIdentifierMetadata(self.metadataByIdentifier, mergedMetadata.videoID, mergedMetadata);
     }
-    if (!self.performingFilteredReload && [Util nodeContainsBlockedVideo:[NSNull null]
+    if (!self.performingFilteredReload && [self containsBlockedVideo:[NSNull null]
                                                                 metadata:mergedMetadata])
         [self queueFilteredReload];
 }
@@ -1050,7 +1060,7 @@ static id EmptyFeedNode(void)
         StoreSourcePathMetadata(self.metadataBySourcePath, sourcePath, mergedMetadata);
         StoreIdentifierMetadata(self.metadataByIdentifier, mergedMetadata.videoID, mergedMetadata);
     }
-    BOOL blocked = [Util nodeContainsBlockedVideo:[NSNull null] metadata:mergedMetadata];
+    BOOL blocked = [self containsBlockedVideo:[NSNull null] metadata:mergedMetadata];
     if (!self.performingFilteredReload && blocked)
         [self queueFilteredReload];
 }
@@ -1147,7 +1157,7 @@ static id EmptyFeedNode(void)
     if (![self filteringEnabledForAdapter])
         return node;
     FeedMetadataRecord *metadata = [self metadataForNode:node];
-    BOOL                blocked  = [Util nodeContainsBlockedVideo:node metadata:metadata];
+    BOOL                blocked  = [self containsBlockedVideo:node metadata:metadata];
     if (blocked)
     {
         if (self.performingFilteredReload)
@@ -1300,7 +1310,7 @@ static id EmptyFeedNode(void)
     FeedMetadataRecord *metadata   = [self knownMetadataAtSourceIndexPath:sourceIndexPath
                                                                     model:model
                                                                identifier:identifier];
-    if (!self.performingFilteredReload && [Util nodeContainsBlockedVideo:model metadata:metadata])
+    if (!self.performingFilteredReload && [self containsBlockedVideo:model metadata:metadata])
         [self queueFilteredReload];
     return model;
 }
