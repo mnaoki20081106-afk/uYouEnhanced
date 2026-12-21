@@ -8,10 +8,11 @@
 ## 使い方（保護者）
 
 1. YouTube の **設定 → Gonerino → 学習モード** を開く（最初は「設定中」）。
-2. 下の **「登録チャンネル」タブ** をタップして開き、フィードを下までスクロールする。
+2. **「登録チャンネル」タブ** を開き、フィードを下までスクロールする。
    表示された動画のチャンネルが「許可チャンネル」に自動で追加されていく。
-   - 追加されるのは、「登録チャンネル」タブの最初の画面に表示された動画のチャンネルだけです。
-   - チャンネルページや検索結果、再生画面のおすすめからは追加されません。
+   - 追加されるのは、登録チャンネルのフィード（browse ID が `FEsubscriptions` のページ）に表示された動画のチャンネルだけです。
+   - チャンネルページ（browse ID はチャンネルの ID）、検索結果、再生画面のおすすめからは追加されません。
+   - 最近投稿していない登録チャンネルは、フィードに出てくるまでスクロールしないと追加されません。
 3. 設定に戻って **「許可チャンネル」** の件数・一覧を確認する（設定中は左スワイプで削除できます）。
 4. **「設定中（ロックされていません）」** をタップ → PIN を作成すると **ロック中** になる。
 
@@ -38,7 +39,7 @@
 | 再生中動画のチャンネル名・ID の取得 | uYouEnhanced `Sources/uYouPlus.xm`（`UYTSafeValueForKey`, `UYTShortsStringValue`, `UYTShortsVideoDetails`） |
 | 再生開始の検知 | uYouEnhanced `Sources/ForceOriginalAudioTrack.xm` と同じ `-[YTPlayerViewController playbackController:didActivateVideo:withPlaybackData:]` |
 | 再生の阻止 | uYouEnhanced `Sources/uYouPatches.xm` がフックしている `-[HAMPlayerInternal play]` |
-| 下部タブの判定 | YouTubeHeader の `YTPivotBarItemView` / `YTIPivotBarItemRenderer.pivotIdentifier` / `YTIBrowseRequest +browseIDForSubscriptionsTab` |
+| 登録チャンネルのフィードの判定 | YouTubeHeader の `YTICommand.browseEndpoint` / `YTIBrowseEndpoint.browseId` / `YTIBrowseRequest +browseIDForSubscriptionsTab`、`navigationEndpoint` は YouTube 21.49.5 本体のクラス一覧（`YTBaseScreenViewController`） |
 
 **新規に書いた部分**：`headers/LearningMode.h`, `sources/LearningMode.m`, `sources/LearningMode.x`（上記の流用部分を組み合わせる処理、PIN、「見られません」画面）、
 `CustomSettings.m` の学習モードセクション、`Bundles/Gonerino.bundle/ja.lproj` の追加訳。
@@ -51,9 +52,15 @@
 
 ## 実機で確認が必要な点
 
-コンパイルとリンクまでは確認済みです。YouTube 本体の動作に依存する次の点は、実機での確認が必要です。
+コンパイルとリンクまでは確認済みです。
+学習モードが呼ぶクラス・メソッドは、YouTube 21.49.5（復号済み IPA）本体の Objective-C クラス一覧に実在することを確認済みです
+（`YTBrowseViewController` → `YTBaseScreenViewController -navigationEndpoint`、`YTICommand -browseEndpoint`、`YTIBrowseEndpoint browseId`、
+`YTPlayerViewController -activeVideo` → `YTSingleVideoController -playerItem` → `MLHAMPlayerItem -video` → `MLVideo -videoDetails` → `YTIVideoDetails author / channelId`、
+`HAMPlayerInternal -play`、Gonerino のフィード用フック `ELMCellNode` / `ASCollectionView` / `YTAsyncCollectionView` / `ASCollectionNode`）。
+YouTube 本体の動作に依存する次の点は、実機での確認が必要です。
 
-- 「登録チャンネル」タブで許可チャンネルが増えるか（増えない場合は、新しい下部タブが `YTPivotBarItemView` 以外で作られている可能性）
+- 「登録チャンネル」タブで許可チャンネルが増えるか（Gonerino がそのフィードの動画からチャンネル名を取れているか）
+- Gonerino のスイッチを ON にすると「登録チャンネル」タブが真っ白になる（実機で確認済みの症状。原因は未特定）
 - 許可外の動画で「見られません」画面が出て、音声も止まるか（メインプレイヤーの一時停止 API はヘッダに無いため、`-play` を止める方式）
 - Shorts でも同じ画面が出るか
 - チャンネル名が取れなかった動画は、フィードでは隠さず、再生時にも 1.5 秒待っても名前が取れなければ通す（何も見られなくなるのを避けるため）

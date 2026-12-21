@@ -46,10 +46,9 @@ NS_ASSUME_NONNULL_BEGIN
 // the channel name after the cell has been built.
 - (BOOL)blocksChannel:(nullable NSString *)channelName;
 
-// YES when this collection view shows the root feed of the Subscriptions tab
-// (the tab the user last tapped in the bottom bar). Main thread only.
+// YES when this collection view is inside the browse page whose browse ID is the
+// Subscriptions feed (read from the page's own navigation endpoint). Main thread only.
 - (BOOL)isSubscriptionsFeedCollectionView:(nullable UIView *)collectionView;
-- (void)setSelectedPivotIdentifier:(nullable NSString *)pivotIdentifier;
 
 @end
 

@@ -1,58 +1,15 @@
-// Learning mode hooks: which bottom tab is selected, and the playback guard.
+// Learning mode hooks: the playback guard.
 
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
-#import <objc/runtime.h>
 
 #import "LearningMode.h"
 #import "Localization.h"
 
-@interface YTIPivotBarItemRenderer : NSObject
-@property (nonatomic, copy, readwrite) NSString *pivotIdentifier;
-@end
-
-@interface YTPivotBarItemView : UIView
-@property (nonatomic, strong, readwrite) YTIPivotBarItemRenderer *renderer;
-@property (nonatomic, strong, readwrite) UIButton *navigationButton;
-- (void)learningModePivotTapped:(id)sender;
-@end
-
 @interface YTPlayerViewController : UIViewController
 @property (nonatomic, readonly, assign) BOOL isPlayingAd;
-@property (nonatomic, strong, readwrite) NSString *channelID;
 - (id)activeVideo;
 @end
-
-#pragma mark - Selected tab
-
-// YTPivotBarItemView.navigationButton is a YTQTMButton, which is a UIButton
-// (YouTubeHeader), so a plain target-action pair reports the tapped tab.
-static const void *LearningModePivotTargetKey = &LearningModePivotTargetKey;
-
-%hook YTPivotBarItemView
-
-- (void)layoutSubviews
-{
-    %orig;
-    UIButton *button = self.navigationButton;
-    if (![button isKindOfClass:[UIButton class]] ||
-        objc_getAssociatedObject(button, LearningModePivotTargetKey))
-        return;
-    [button addTarget:self
-                  action:@selector(learningModePivotTapped:)
-        forControlEvents:UIControlEventTouchUpInside];
-    objc_setAssociatedObject(button, LearningModePivotTargetKey, @YES,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-%new - (void)learningModePivotTapped:(id)sender
-{
-    NSString *pivotIdentifier = self.renderer.pivotIdentifier;
-    if ([pivotIdentifier isKindOfClass:[NSString class]])
-        [[LearningMode sharedInstance] setSelectedPivotIdentifier:pivotIdentifier];
-}
-
-%end
 
 #pragma mark - Video details
 
@@ -244,12 +201,6 @@ static NSNumber *LearningModePlaybackDecision(YTPlayerViewController *player, NS
     id            details   = LearningModeVideoDetails(player);
     NSString     *channel   = LearningModeStringValue(details, @"author");
     NSString     *channelID = LearningModeStringValue(details, @"channelId");
-    if (!channelID.length)
-    {
-        id value = LearningModeSafeValueForKey(player, @"channelID");
-        if ([value isKindOfClass:[NSString class]] && [value length])
-            channelID = value;
-    }
     if (channelOut)
         *channelOut = channel;
 

@@ -55,8 +55,6 @@ static NSString *PINHash(NSString *pin)
 // Channel ID -> lookup key of the channel it was seen with.
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *channelIDs;
 @property (nonatomic, readwrite, getter=isLocked) BOOL                    locked;
-// Atomic: read by the feed adapters off the main thread.
-@property (copy, nullable) NSString                                       *selectedPivotIdentifier;
 @end
 
 @implementation LearningMode
@@ -303,24 +301,43 @@ static NSString *SubscriptionsBrowseID(void)
     return @"FEsubscriptions";
 }
 
+// Each selector below is in YouTube 21.49.5's own class list:
+// -[YTBaseScreenViewController navigationEndpoint] (YTBrowseViewController's
+// superclass), -[YTICommand browseEndpoint] and -[YTIBrowseEndpoint browseId].
+// They are still only sent when the object answers to them.
+static id LearningModeObjectValue(id object, NSString *selectorName)
+{
+    SEL selector = NSSelectorFromString(selectorName);
+    if (!object || ![object respondsToSelector:selector])
+        return nil;
+    return ((id (*)(id, SEL)) objc_msgSend)(object, selector);
+}
+
+static NSString *BrowseIDOfViewController(UIViewController *viewController)
+{
+    id endpoint = LearningModeObjectValue(viewController, @"navigationEndpoint");
+    id browse   = LearningModeObjectValue(endpoint, @"browseEndpoint");
+    id browseID = LearningModeObjectValue(browse, @"browseId");
+    return [browseID isKindOfClass:[NSString class]] ? browseID : nil;
+}
+
 - (BOOL)isSubscriptionsFeedCollectionView:(UIView *)collectionView
 {
-    if (!collectionView || ![self.selectedPivotIdentifier isEqualToString:SubscriptionsBrowseID()])
+    if (!collectionView)
         return NO;
-
-    Class        browseClass = NSClassFromString(@"YTBrowseViewController");
-    UIResponder *responder   = collectionView;
-    while (responder)
+    Class browseClass = NSClassFromString(@"YTBrowseViewController");
+    if (!browseClass)
+        return NO;
+    // The nearest browse page decides. A channel page opened from the feed is a
+    // browse page of its own with the channel's browse ID, so it never matches.
+    for (UIResponder *responder = collectionView; responder; responder = responder.nextResponder)
     {
-        if (browseClass && [responder isKindOfClass:browseClass])
+        if ([responder isKindOfClass:browseClass])
         {
-            // Only the tab's own first page: a channel page or a list opened
-            // from it is pushed on top and must not add to the allowed list.
-            UINavigationController *navigationController =
-                ((UIViewController *) responder).navigationController;
-            return navigationController && navigationController.viewControllers.count == 1;
+            NSString *browseID = BrowseIDOfViewController((UIViewController *) responder);
+            return browseID && [browseID caseInsensitiveCompare:SubscriptionsBrowseID()] ==
+                                   NSOrderedSame;
         }
-        responder = responder.nextResponder;
     }
     return NO;
 }
@@ -333,10 +350,8 @@ void LearningModeObserveFeedMetadata(UIView *collectionView, FeedMetadataRecord 
     NSString     *channel = TrimmedString(metadata.channel);
     if (mode.locked || !channel || !collectionView || [mode isChannelAllowed:channel])
         return;
-    // Cheap test first: this runs for every item of every feed.
-    if (![mode.selectedPivotIdentifier isEqualToString:SubscriptionsBrowseID()])
-        return;
 
+    // Views are only walked on the main thread; the adapters may call from elsewhere.
     __weak UIView *weakCollectionView = collectionView;
     dispatch_async(dispatch_get_main_queue(), ^{
         if ([mode isSubscriptionsFeedCollectionView:weakCollectionView])
