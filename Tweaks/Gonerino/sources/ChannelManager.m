@@ -1,21 +1,11 @@
 #import "ChannelManager.h"
 
-#import "Util.h"
+NSString *const ChannelStateDidChangeNotification = @"GonerinoChannelStateDidChange";
 
-static BOOL IsGeneratedActionLabel(NSString *channel)
-{
-    NSString *normalized =
-        [[channel stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-            lowercaseString];
-    return
-        [normalized isEqualToString:@"action menu"] || [normalized isEqualToString:@"more actions"];
-}
+static NSString *const kNamesKey = @"GonerinoSubscribedNames";
+static NSString *const kIDsKey   = @"GonerinoSubscribedIDs";
 
-@interface                                              ChannelManager ()
-@property (nonatomic, strong) NSMutableSet<NSString *> *blockedChannelSet;
-@property (copy) NSSet<NSString *>                     *blockedChannelLookup;
-@end
-
+// From Gonerino. A name without any letter or digit is compared as it is.
 static NSString *ChannelLookupKey(NSString *channel)
 {
     NSString        *normalized        = [channel.lowercaseString
@@ -28,8 +18,15 @@ static NSString *ChannelLookupKey(NSString *channel)
         if ([allowedCharacters characterIsMember:character])
             [key appendFormat:@"%C", character];
     }
-    return key.copy;
+    return key.length > 0 ? key.copy : normalized;
 }
+
+@interface ChannelManager ()
+@property (nonatomic, strong) NSMutableSet<NSString *> *names; // lookup keys
+@property (nonatomic, strong) NSMutableSet<NSString *> *channelIDs;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *states; // this launch
+@property (nonatomic, strong) NSMutableSet<NSString *> *refused;                   // this launch
+@end
 
 @implementation ChannelManager
 
@@ -46,112 +43,134 @@ static NSString *ChannelLookupKey(NSString *channel)
     self = [super init];
     if (self)
     {
-        _blockedChannelSet                        = [NSMutableSet set];
-        NSMutableSet *lookup                      = [NSMutableSet set];
-        BOOL          removedGeneratedActionLabel = NO;
-        for (id value in
-             [[NSUserDefaults standardUserDefaults] arrayForKey:@"GonerinoBlockedChannels"])
-        {
-            if (![value isKindOfClass:[NSString class]])
-                continue;
-            NSString *channel = [value
-                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-            if (channel.length > 0 && !IsGeneratedActionLabel(channel))
-                [_blockedChannelSet addObject:channel];
-            else if (channel.length > 0)
-                removedGeneratedActionLabel = YES;
-        }
-        for (NSString *channel in _blockedChannelSet)
-            [lookup addObject:ChannelLookupKey(channel)];
-        _blockedChannelLookup = lookup.copy;
-        if (removedGeneratedActionLabel)
-            [self saveBlockedChannels];
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        _names = [NSMutableSet setWithArray:[defaults stringArrayForKey:kNamesKey] ?: @[]];
+        _channelIDs = [NSMutableSet setWithArray:[defaults stringArrayForKey:kIDsKey] ?: @[]];
+        _states     = [NSMutableDictionary dictionary];
+        _refused    = [NSMutableSet set];
     }
     return self;
 }
 
-- (NSArray<NSString *> *)blockedChannels
+- (void)saveAndNotify
 {
-    return [[self.blockedChannelSet allObjects]
-        sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setObject:self.names.allObjects forKey:kNamesKey];
+    [defaults setObject:self.channelIDs.allObjects forKey:kIDsKey];
+    [self notify];
 }
 
-- (void)addBlockedChannel:(NSString *)channelName
+- (void)notify
 {
-    NSString *channel = [channelName
-        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (channel.length == 0 || IsGeneratedActionLabel(channel))
-        return;
-    if (![self isChannelBlocked:channel])
-    {
-        [self.blockedChannelSet addObject:channel];
-        NSMutableSet *lookup = [self.blockedChannelLookup mutableCopy];
-        [lookup addObject:ChannelLookupKey(channel)];
-        self.blockedChannelLookup = lookup.copy;
-        [self saveBlockedChannels];
-    }
-    FeedMetadataRecord *metadata = [[FeedMetadataRecord alloc] initWithVideoID:nil
-                                                                         title:nil
-                                                                       channel:channel];
-    [[NSNotificationCenter defaultCenter] postNotificationName:FeedFilterStateDidChangeNotification
-                                                        object:metadata];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:ChannelStateDidChangeNotification
+                                                            object:nil];
+    });
 }
 
-- (void)removeBlockedChannel:(NSString *)channelName
+- (void)addSubscribedNames:(NSSet<NSString *> *)names channelIDs:(NSSet<NSString *> *)channelIDs
 {
-    NSString *channel = [channelName
-        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (channel.length > 0 && [self isChannelBlocked:channel])
+    @synchronized(self)
     {
-        for (NSString *value in [self.blockedChannelSet copy])
+        NSUInteger before = self.names.count + self.channelIDs.count;
+        for (NSString *name in names)
         {
-            if ([value caseInsensitiveCompare:channel] == NSOrderedSame)
-                [self.blockedChannelSet removeObject:value];
+            NSString *key = ChannelLookupKey(name);
+            if (key.length > 0)
+                [self.names addObject:key];
         }
-        NSMutableSet *lookup = [self.blockedChannelLookup mutableCopy];
-        [lookup removeObject:ChannelLookupKey(channel)];
-        self.blockedChannelLookup = lookup.copy;
-        [self saveBlockedChannels];
-        [[NSNotificationCenter defaultCenter]
-            postNotificationName:FeedFilterStateDidChangeNotification
-                          object:nil];
+        for (NSString *channelID in channelIDs)
+        {
+            if ([self stateOfChannelID:channelID] != ChannelStateNotSubscribed)
+                [self.channelIDs addObject:channelID];
+        }
+        if (self.names.count + self.channelIDs.count != before)
+            [self saveAndNotify];
     }
 }
 
-- (BOOL)isChannelBlocked:(NSString *)channelName
+- (void)setSubscribed:(BOOL)subscribed channelID:(NSString *)channelID
 {
-    if (![channelName isKindOfClass:[NSString class]] || channelName.length == 0)
-        return NO;
-
-    return [self.blockedChannelLookup containsObject:ChannelLookupKey(channelName)];
-}
-
-- (void)saveBlockedChannels
-{
-    [[NSUserDefaults standardUserDefaults] setObject:[self.blockedChannelSet allObjects]
-                                              forKey:@"GonerinoBlockedChannels"];
-    [[NSUserDefaults standardUserDefaults] synchronize];
-}
-
-- (void)setBlockedChannels:(NSArray<NSString *> *)channels
-{
-    self.blockedChannelSet = [NSMutableSet set];
-    NSMutableSet *lookup   = [NSMutableSet set];
-    for (id value in channels)
+    if (channelID.length == 0)
+        return;
+    @synchronized(self)
     {
-        if (![value isKindOfClass:[NSString class]])
-            continue;
-        NSString *channel = [value
-            stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (channel.length > 0 && !IsGeneratedActionLabel(channel))
-            [self.blockedChannelSet addObject:channel];
-        if (channel.length > 0 && !IsGeneratedActionLabel(channel))
-            [lookup addObject:ChannelLookupKey(channel)];
+        if (subscribed && [self.refused containsObject:channelID])
+            return;
+        NSNumber *state = self.states[channelID];
+        if (state && state.boolValue == subscribed)
+            return;
+        self.states[channelID] = @(subscribed);
+        if (subscribed == [self.channelIDs containsObject:channelID])
+        {
+            [self notify];
+            return;
+        }
+        if (subscribed)
+            [self.channelIDs addObject:channelID];
+        else
+            [self.channelIDs removeObject:channelID];
+        [self saveAndNotify];
     }
-    self.blockedChannelLookup = lookup.copy;
-    [self saveBlockedChannels];
-    [[NSNotificationCenter defaultCenter] postNotificationName:FeedFilterStateDidChangeNotification
-                                                        object:nil];
+}
+
+- (void)refuseChannelIDs:(NSSet<NSString *> *)channelIDs
+{
+    @synchronized(self)
+    {
+        for (NSString *channelID in channelIDs)
+        {
+            [self.refused addObject:channelID];
+            self.states[channelID] = @NO;
+            [self.channelIDs removeObject:channelID];
+        }
+        [self saveAndNotify];
+    }
+}
+
+- (ChannelState)stateOfChannelID:(NSString *)channelID
+{
+    if (channelID.length == 0)
+        return ChannelStateUnknown;
+    @synchronized(self)
+    {
+        NSNumber *state = self.states[channelID];
+        if (state)
+            return state.boolValue ? ChannelStateSubscribed : ChannelStateNotSubscribed;
+        return [self.channelIDs containsObject:channelID] ? ChannelStateSubscribed
+                                                          : ChannelStateUnknown;
+    }
+}
+
+- (BOOL)isNameSubscribed:(NSString *)name
+{
+    NSString *key = name.length > 0 ? ChannelLookupKey(name) : nil;
+    if (key.length == 0)
+        return NO;
+    @synchronized(self) { return [self.names containsObject:key]; }
+}
+
+- (BOOL)canWatchChannelID:(NSString *)channelID name:(NSString *)name
+{
+    ChannelState state = [self stateOfChannelID:channelID];
+    if (state == ChannelStateUnknown)
+        return [self isNameSubscribed:name];
+
+    // The ID is exact, so it also corrects the list of names the feeds use.
+    BOOL      subscribed = state == ChannelStateSubscribed;
+    NSString *key        = name.length > 0 ? ChannelLookupKey(name) : nil;
+    @synchronized(self)
+    {
+        if (key.length > 0 && [self.names containsObject:key] != subscribed)
+        {
+            if (subscribed)
+                [self.names addObject:key];
+            else
+                [self.names removeObject:key];
+            [self saveAndNotify];
+        }
+    }
+    return subscribed;
 }
 
 @end
