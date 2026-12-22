@@ -121,7 +121,7 @@ static void UYTSetPut(NSInteger which, NSString *videoID, BOOL present) {
 
 BOOL UYTSpoofStreamsUsedForVideo(NSString *videoID) { return UYTSetHas(0, videoID); }
 
-void UYTSpoofStreamsRejectVideo(NSString *videoID) { UYTSetPut(1, videoID, YES); }
+void UYTSpoofStreamsRejectVideo(NSString *videoID, BOOL reject) { UYTSetPut(1, videoID, reject); }
 
 void UYTSpoofStreamsDiscardVisitorID(void) {
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:kVisitorIDKey];

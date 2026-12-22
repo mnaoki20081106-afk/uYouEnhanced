@@ -13,13 +13,16 @@
 
 #pragma mark - Recover from an error in the middle of a video
 
-// Always on. When a video that was already playing fails, fetch it again with
-// YouTube's own reload and continue from where it stopped. This does not depend
-// on what caused the error. A video that never started keeps its normal error,
-// unless it was loaded with the streams of SpoofStreams.xm.
+// Always on. When a video fails with an error that YouTube offers to retry, fetch
+// it again with its own reload and continue from where it stopped. This does not depend
+// on what caused the error.
 
 @interface YTIPlayerResponse (uYouFixPlayback)
 - (BOOL)isLivePlayback;
+@end
+
+@interface NSError (uYouFixPlayback)
+- (BOOL)playbackErrorIsRecoverable;
 @end
 
 @interface YTPlayerViewController (uYouFixPlayback)
@@ -32,7 +35,8 @@ static CGFloat uytRecoverLastTime = 0;          // last position that played
 static CGFloat uytRecoverProgress = 0;          // seconds played since the last reload
 static CGFloat uytRecoverSeekTime = 0;          // position to return to after a reload
 static NSUInteger uytRecoverAttempts = 0;       // reloads without 30 seconds of playback between
-static NSTimeInterval uytRecoverLastReload = 0;
+static BOOL uytRecoverPending = NO;             // a reload is about to start
+static const NSUInteger kMaxAttempts = 5;
 
 static YTWatchController *UYTWatchControllerOfPlayer(YTPlayerViewController *player) {
     if (![player isKindOfClass:%c(YTPlayerViewController)]) return nil;
@@ -57,6 +61,7 @@ static YTWatchController *UYTWatchControllerOfPlayer(YTPlayerViewController *pla
         uytRecoverAttempts = 0;
         return;
     }
+    if (uytRecoverPending) return; // still the video that failed
     if (uytRecoverSeekTime > 0) {
         CGFloat target = uytRecoverSeekTime;
         uytRecoverSeekTime = 0;
@@ -76,42 +81,56 @@ static YTWatchController *UYTWatchControllerOfPlayer(YTPlayerViewController *pla
     YTPlayerViewController *player = (YTPlayerViewController *)self.parentViewController;
     YTWatchController *watchController = UYTWatchControllerOfPlayer(player);
     NSString *videoID = watchController ? [player contentVideoID] : nil;
-    BOOL wasPlaying = [videoID isEqualToString:uytRecoverVideoID] && (uytRecoverProgress >= 5.0 || uytRecoverAttempts > 0);
-    BOOL spoofed = UYTSpoofStreamsUsedForVideo(videoID);
-    if (!error || !videoID.length || (!wasPlaying && !spoofed)) {
+    // The app's own rule for "Tap to retry". It leaves out videos that cannot be played at all.
+    if (!videoID.length || ![error respondsToSelector:@selector(playbackErrorIsRecoverable)] || ![error playbackErrorIsRecoverable]) {
         %orig;
         return;
     }
-    NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
-    if (now - uytRecoverLastReload < 1.0) { // the same failure reported again
-        %orig;
-        return;
-    }
-    if (uytRecoverAttempts >= 3) {
-        UYTDebugWarn(@"FixPlayback: giving up after 3 reloads, code %ld", (long)error.code);
-        %orig;
-        return;
-    }
-    if (![videoID isEqualToString:uytRecoverVideoID]) { // failed before it played
+    BOOL sameVideo = [videoID isEqualToString:uytRecoverVideoID];
+    if (sameVideo && uytRecoverPending) return; // the same failure reported again, a reload is on its way
+    if (!sameVideo) { // failed before it played
         uytRecoverVideoID = [videoID copy];
         uytRecoverLastTime = 0;
         uytRecoverProgress = 0;
+        uytRecoverSeekTime = 0;
         uytRecoverAttempts = 0;
     }
-    if (spoofed) { // see SpoofStreams.xm
-        if (uytRecoverProgress < 30.0) UYTSpoofStreamsRejectVideo(videoID);
-        else UYTSpoofStreamsDiscardVisitorID();
+    if (uytRecoverAttempts >= kMaxAttempts) {
+        UYTDebugWarn(@"FixPlayback: giving up after %lu reloads, code %ld", (unsigned long)kMaxAttempts, (long)error.code);
+        uytRecoverAttempts = 0; // start over if the user taps to retry
+        %orig;
+        return;
     }
+    // Ask for new streams of the same kind first, then change between the two kinds. See SpoofStreams.xm.
+    BOOL spoofed = UYTSpoofStreamsUsedForVideo(videoID);
+    if (spoofed && uytRecoverProgress >= 30.0) UYTSpoofStreamsDiscardVisitorID();
+    if (uytRecoverAttempts > 0) UYTSpoofStreamsRejectVideo(videoID, spoofed);
+    NSTimeInterval delay = 0.5 * (1 << uytRecoverAttempts); // 0.5, 1, 2, 4 and 8 seconds
+    // A reload that failed before it returned to the position keeps that position.
+    if (uytRecoverSeekTime <= 0) {
+        CGFloat now = [player contentVideoMediaTime]; // is ahead of the last position if skipping failed
+        uytRecoverSeekTime = sameVideo && now > 0 ? now : uytRecoverLastTime;
+    }
+    if (player.contentPlayerResponse.playerData.isLivePlayback) uytRecoverSeekTime = 0;
     uytRecoverAttempts++;
-    uytRecoverLastReload = now;
     uytRecoverProgress = 0;
-    uytRecoverSeekTime = player.contentPlayerResponse.playerData.isLivePlayback ? 0 : uytRecoverLastTime;
-    UYTDebugInfo(@"FixPlayback: %@ code %ld at %.0f s, reload %lu", error.domain, (long)error.code, uytRecoverLastTime, (unsigned long)uytRecoverAttempts);
-    // At once the first time, then after 3 and 6 seconds.
+    uytRecoverPending = YES;
+    UYTDebugInfo(@"FixPlayback: %@ code %ld at %.0f s, reload %lu", error.domain, (long)error.code, uytRecoverSeekTime, (unsigned long)uytRecoverAttempts);
+    // Without sound the app can be suspended in the background before it plays again.
+    UIApplication *application = [UIApplication sharedApplication];
+    __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+    void (^endTask)(void) = ^{
+        if (task == UIBackgroundTaskInvalid) return;
+        [application endBackgroundTask:task];
+        task = UIBackgroundTaskInvalid;
+    };
+    task = [application beginBackgroundTaskWithName:@"uYouRecoverPlayback" expirationHandler:endTask];
     __weak YTPlayerViewController *weakPlayer = player;
     __weak YTWatchController *weakWatch = watchController;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((uytRecoverAttempts - 1) * 3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        uytRecoverPending = NO;
         if ([[weakPlayer contentVideoID] isEqualToString:videoID]) [weakWatch reload];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)), dispatch_get_main_queue(), endTask);
     });
 }
 %end
