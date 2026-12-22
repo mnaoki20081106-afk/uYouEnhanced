@@ -53,7 +53,6 @@
 #define DisableHints @"YouModDisableHints"
 #define HideStartupAni @"YouModHideStartupAnimations"
 #define DeviceUIIndex @"YouModDeviceUIIndex"
-#define FixPlaybackIssues @"YouModFixPlaybackIssues"
 
 #define RemovePlayInNextQueueOption @"YouModRemovePlayInNextQueueOption"
 #define RemoveReportOption @"YouModRemoveReportOption"
@@ -133,7 +132,6 @@ static void UYMCopyInverted(NSUserDefaults *defaults, NSString *oldKey, NSString
         kHideSubscriptions: RemoveShortsPausedSubButton,
         kHideShortsRemixButton: RemoveShortsRemixButton,
         kShortsQualityPicker: EnablesShortsQuality,
-        kFixPlaybackIssues: FixPlaybackIssues,
         kHideMessagesButton: HideMessages,
         kHideRelatedWatchNexts: HideRelatedVideos,
         kHideCommunityPosts: HideCommunityButtonPanel,

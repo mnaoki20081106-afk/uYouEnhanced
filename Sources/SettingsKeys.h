@@ -30,7 +30,7 @@ static NSArray * const UYETweakSettingKeys = @[
     kDisableLiveChatSection, kHidePremiumPromos, kHideHomeTab,
     kLowContrastMode, kDisableModernButtons,
     kDisableModernFlags, kEnableVersionSpoofer, kGoogleSignInPatch,
-    kEnableDynamicIslandFix, kAdBlockWorkaroundLite, kAdBlockWorkaround, kFixPlaybackIssues,
+    kEnableDynamicIslandFix, kAdBlockWorkaroundLite, kAdBlockWorkaround,
     kShortsProgressBar,
     kYTPremiumLogo, kDisableAnimatedYouTubeLogo, kCenterYouTubeLogo,
     kHideYouTubeLogo, kYTStartupAnimation, kDisableHints,
