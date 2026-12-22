@@ -1,6 +1,7 @@
 
 #import "uYouPlus.h"
 #import "UYTLog.h"
+#import "SpoofStreams.h"
 
 #import <YouTubeHeader/YTIHamplayerConfig.h>
 #import <YouTubeHeader/YTIHamplayerHotConfig.h>
@@ -179,8 +180,9 @@ static YTWatchController *UYTWatchControllerOfPlayer(YTPlayerViewController *pla
     YTPlayerViewController *player = (YTPlayerViewController *)self.parentViewController;
     YTWatchController *watchController = UYTWatchControllerOfPlayer(player);
     NSString *videoID = watchController ? [player contentVideoID] : nil;
-    BOOL wasPlaying = uytRecoverProgress >= 5.0 || uytRecoverAttempts > 0;
-    if (!error || !videoID.length || ![videoID isEqualToString:uytRecoverVideoID] || !wasPlaying) {
+    BOOL wasPlaying = [videoID isEqualToString:uytRecoverVideoID] && (uytRecoverProgress >= 5.0 || uytRecoverAttempts > 0);
+    BOOL spoofed = UYTSpoofStreamsUsedForVideo(videoID);
+    if (!error || !videoID.length || (!wasPlaying && !spoofed)) {
         %orig;
         return;
     }
@@ -193,6 +195,16 @@ static YTWatchController *UYTWatchControllerOfPlayer(YTPlayerViewController *pla
         UYTDebugWarn(@"FixPlayback: giving up after 3 reloads, code %ld", (long)error.code);
         %orig;
         return;
+    }
+    if (![videoID isEqualToString:uytRecoverVideoID]) { // failed before it played
+        uytRecoverVideoID = [videoID copy];
+        uytRecoverLastTime = 0;
+        uytRecoverProgress = 0;
+        uytRecoverAttempts = 0;
+    }
+    if (spoofed) { // see SpoofStreams.xm
+        if (uytRecoverProgress < 30.0) UYTSpoofStreamsRejectVideo(videoID);
+        else UYTSpoofStreamsDiscardVisitorID();
     }
     uytRecoverAttempts++;
     uytRecoverLastReload = now;
