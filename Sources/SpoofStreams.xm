@@ -11,6 +11,7 @@
  *   PlayerRoutes.java         the player request
  *   VisitorIdRequester.java   the visitor ID request
  *   StreamingDataRequest.java the checks of the response, "pcm2" included
+ *   ForceOriginalAudioPatch.java the language of the request
  *   SpoofVideoStreamsPatch.java   isPlainStreamRequest()
  * See Sources/NOTICE-Morphe.txt for the terms that apply to it. This is not the Morphe software itself.
  *
@@ -88,6 +89,9 @@ static NSString *const kClientName = @"VISIONOS";
 static NSString *const kClientID = @"101";
 static NSString *const kClientVersion = @"1.02";
 static NSString *const kUserAgent = @"com.google.visionosyoutube/1.02 (RealityDevice14,1; U; CPU visionOS 26_6_1 like Mac OS X; en_US) gzip";
+// The client gets a single audio track: the dub in the language of the request, or the original audio if there is
+// none. YouTube does not dub into Norwegian on its own, so this gets the original audio.
+static NSString *const kStreamLanguage = @"nb";
 static NSString *const kAPI = @"https://youtubei.googleapis.com/youtubei/v1/";
 
 static NSString *const kVisitorIDKey = @"uYouSpoofStreamsVisitorID";
@@ -204,7 +208,6 @@ static NSString *UYTQueryValue(NSString *url, NSString *name) {
 // Calls back with nil if the client has no usable streams of the video.
 static void UYTFetchStreams(NSString *videoID, NSInteger attempt, void (^completion)(YTIStreamingData *streamingData)) {
     UYTGetVisitorID(^(NSString *visitorID) {
-        NSLocale *locale = [NSLocale currentLocale];
         NSMutableDictionary *client = [@{
             @"deviceMake": @"Apple",
             @"deviceModel": @"RealityDevice14,1",
@@ -212,8 +215,8 @@ static void UYTFetchStreams(NSString *videoID, NSInteger attempt, void (^complet
             @"clientVersion": kClientVersion,
             @"osName": @"visionOS",
             @"osVersion": @"26.6.1",
-            @"hl": locale.languageCode ?: @"en",
-            @"gl": locale.countryCode ?: @"US"
+            @"hl": kStreamLanguage,
+            @"gl": [NSLocale currentLocale].countryCode ?: @"US"
         } mutableCopy];
         NSMutableDictionary *headers = [@{ @"X-GOOG-API-FORMAT-VERSION": @"2" } mutableCopy];
         if (visitorID.length) {
